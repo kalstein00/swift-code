@@ -47,7 +47,7 @@ export async function listFolder(root, machine) {
     windows ? "powershell.exe" : "sh",
     windows
       ? ["-NoProfile", "-Command", listWindowsFolder]
-      : ["-c", "pwd -P && printf '\\0' && find -P . -mindepth 1 -maxdepth 1 -printf '%y%Y%f\\0'"],
+      : ["-c", "pwd -P && printf '\\0' && find -P . -mindepth 1 -maxdepth 1 -printf '%y%Y%f\\0' && printf '\\0'"],
     { cwd: root || undefined, on: machine, timeout: 5000 },
   );
   if (result.code !== 0) throw new Error(result.stderr);
@@ -60,7 +60,8 @@ export async function listFolder(root, machine) {
       name: Name, directory: PSIsContainer, link: Boolean(LinkType),
     }));
   } else {
-    const [directory, ...children] = result.stdout.split("\0");
+    if (!result.stdout.endsWith("\0\0")) throw new Error("Incomplete directory listing");
+    const [directory, ...children] = result.stdout.slice(0, -1).split("\0");
     path = directory.replace(/\n$/, "");
     entries = children.filter((entry) => entry[0] === "l" || entry[1] === "d" || entry[1] === "f")
       .map((entry) => ({

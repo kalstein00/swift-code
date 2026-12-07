@@ -1,9 +1,10 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { checking, exec, home, props, theme } from "herdr";
+import { checking, exec, home, nextCommand, props, theme } from "herdr";
 import { EditorTabs } from "./editor-tabs.js";
 import { isWindowsPath } from "./files.js";
 import { Explorer } from "./explorer.js";
+import { FilenamePicker, rememberFile } from "./filename-picker.js";
 
 const activities = ["File Explorer", "Search", "Source Control", "Settings"];
 
@@ -17,12 +18,44 @@ export default class SwiftCode extends View {
     this.folderError = "";
     this.selecting = false;
     this.editorTabs = new EditorTabs(this.machine);
-    this.explorer = new Explorer(this.machine, (...args) => this.editorTabs.open(...args), cx);
+    this.workspaceFocus = cx.focus_handle();
+    this.picker = null;
+    this.explorer = new Explorer(this.machine, (...args) => this.openFile(...args), cx);
     this.folder.on("submit", (_event, cx) => this.selectFolder(cx));
+    this.folder.on("focus", () => { this.folderFocused = true; });
+    this.folder.on("blur", () => { this.folderFocused = false; });
     if (!checking()) {
       this.explorer.openRoot(this.root, cx);
       this.explorer.watch(cx);
+      cx.spawn(async () => {
+        for (;;) {
+          if (await nextCommand() === "focus") (this.editorTabs.active?.editor ?? this.workspaceFocus).focus();
+        }
+      });
     }
+  }
+
+  fileScope() {
+    return { machine: this.machine, folder: this.explorer.root?.listing?.path ?? this.root };
+  }
+
+  openFile(file, keep, cx, focus) {
+    const scope = this.fileScope();
+    this.editorTabs.open(file, keep, cx, focus, (path) => rememberFile(scope, path));
+  }
+
+  openFilenamePicker(cx) {
+    const scope = this.fileScope();
+    if (this.picker || !scope.folder) return;
+    const origin = this.explorer.focus.is_focused() ? this.explorer.focus
+      : this.folderFocused ? this.folder : this.editorTabs.active?.editor ?? this.workspaceFocus;
+    this.picker = new FilenamePicker(scope, (cx, restoreFocus = true) => {
+      this.picker.dismiss();
+      this.picker = null;
+      if (restoreFocus) origin.focus();
+      cx.notify();
+    }, (file, cx) => this.openFile(file, false, cx, true), cx);
+    cx.notify();
   }
 
   selectFolder(cx) {
@@ -48,6 +81,7 @@ export default class SwiftCode extends View {
         );
         const resolved = windowsPath ? result.stdout : result.stdout.replace(/\n$/, "");
         if (result.code !== 0 || !resolved) throw new Error();
+        this.picker?.close(cx, false);
         this.root = resolved;
         this.explorer.openRoot(this.root, cx);
       } catch {
@@ -68,7 +102,12 @@ export default class SwiftCode extends View {
         .bg(selected ? colors.hover : colors.raised)
         .hover((style) => style.bg(colors.hover))
         .on_click(action).child(label);
-    return h_flex().size_full().items_start().bg(colors.background).text_color(colors.foreground)
+    return h_flex().size_full().relative().items_start().bg(colors.background).text_color(colors.foreground)
+      .track_focus(this.workspaceFocus).on_key_down((event, cx) => {
+        if (event.keystroke !== "ctrl-p") return;
+        this.openFilenamePicker(cx);
+        cx.stop_propagation();
+      })
       .child(v_flex().h_full().gap(4).p(6).bg(colors.raised)
         .children(activities.map((activity) => button(activity, activity, (_event, cx) => {
           this.activity = activity;
@@ -83,6 +122,7 @@ export default class SwiftCode extends View {
         .child(div().child(this.folderError))
         .when(this.activity === "File Explorer", (sidebar) => sidebar.child(this.explorer.render(colors))))
       .child(this.editorTabs.render(colors))
-      .child(panel().h_full().child(heading("Outline")));
+      .child(panel().h_full().child(heading("Outline")))
+      .when(Boolean(this.picker), (workspace) => workspace.child(this.picker.render(colors)));
   }
 }

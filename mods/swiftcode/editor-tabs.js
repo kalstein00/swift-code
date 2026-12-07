@@ -13,13 +13,14 @@ export class EditorTabs {
     this.error = "";
   }
 
-  open(file, keep, cx, focus = true) {
+  open(file, keep, cx, focus = true, opened = () => {}) {
     const selection = ++this.selection;
     const existing = this.tabs.get(file.path);
     this.error = "";
     if (existing) {
       if (keep) this.keep(existing);
       this.select(existing, focus);
+      opened(file.path);
       cx.notify();
       return;
     }
@@ -28,9 +29,10 @@ export class EditorTabs {
       pending.keep ||= keep;
       pending.selection = selection;
       pending.focus = focus;
+      pending.opened = opened;
       return;
     }
-    const request = { selection, keep, focus };
+    const request = { selection, keep, focus, opened };
     this.pending.set(file.path, request);
     cx.spawn(async (cx) => {
       try {
@@ -48,6 +50,7 @@ export class EditorTabs {
         }
         this.tabs.set(file.path, tab);
         if (current) this.select(tab, request.focus);
+        request.opened(file.path);
       } catch {
         if (request.selection === this.selection) this.error = `Could not open ${file.name}`;
       } finally {
