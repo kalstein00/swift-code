@@ -13,3 +13,9 @@ SwiftCode starts at the space’s initial folder on its machine. To change the w
 ## Verify tab reuse
 
 In an isolated Herdr session with two spaces and the mod installed, run `tests/workspace-tabs.ps1` with their IDs as `-FirstSpace` and `-SecondSpace`. The test opens SwiftCode in both spaces and verifies that reopening the first selects the same tab.
+
+## Open and edit files
+
+Select a file in File Explorer to preview it in the native editor. Select another file to reuse the preview tab. Double-click a file or edit its text to keep the tab. An asterisk marks pending changes. Use the editor tab strip to return to a file with its edits intact, including after switching to a Herdr terminal tab.
+
+The native editor journey uses `Alpha.txt`, `Beta.txt`, and `Gamma.txt` with distinct contents on each test target. Capture the two consecutive previews, the strip after keeping Alpha and Beta and previewing Gamma, and each pending buffer after a terminal round trip. Use `tests/assert-editor-journey.py <captures> <windows|linux> <local|ssh>` with Python 3 and Tesseract to check those frames. Run `--help` for options.
