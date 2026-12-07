@@ -8,6 +8,7 @@ import { FilenamePicker, rememberFile } from "./filename-picker.js";
 import { ContentSearch } from "./content-search-view.js";
 import { editorSettings, renderEditorSettings, syntaxTheme } from "./editor-settings.js";
 import { renderOutline } from "./outline-view.js";
+import { GitPanel } from "./git-panel.js";
 
 const activities = ["File Explorer", "Search", "Source Control", "Settings"];
 
@@ -24,6 +25,7 @@ export default class SwiftCode extends View {
     this.workspaceFocus = cx.focus_handle();
     this.picker = null;
     this.contentSearch = null;
+    this.sourceControl = null;
     this.explorer = new Explorer(this.machine, (...args) => this.openFile(...args), cx);
     this.folder.on("submit", (_event, cx) => this.selectFolder(cx));
     this.folder.on("focus", () => { this.folderFocused = true; });
@@ -33,7 +35,9 @@ export default class SwiftCode extends View {
       this.explorer.watch(cx);
       cx.spawn(async () => {
         for (;;) {
-          if (await nextCommand() === "focus") (this.editorTabs.active?.editor ?? this.workspaceFocus).focus();
+          if (await nextCommand() === "focus") {
+            (this.sourceDiff() ?? this.editorTabs.active?.editor ?? this.workspaceFocus).focus();
+          }
         }
       });
     }
@@ -44,6 +48,7 @@ export default class SwiftCode extends View {
   }
 
   openFile(file, keep, cx, focus, location) {
+    if (this.sourceDiff()) this.sourceControl.closeDiff();
     const scope = this.fileScope();
     this.editorTabs.open(file, keep, cx, focus, (path) => rememberFile(scope, path), location);
   }
@@ -63,7 +68,7 @@ export default class SwiftCode extends View {
     const scope = this.fileScope();
     if (this.picker || !scope.folder) return;
     const origin = this.explorer.focus.is_focused() ? this.explorer.focus
-      : this.folderFocused ? this.folder : this.editorTabs.active?.editor ?? this.workspaceFocus;
+      : this.folderFocused ? this.folder : this.sourceDiff() ?? this.editorTabs.active?.editor ?? this.workspaceFocus;
     this.picker = new FilenamePicker(scope, (cx, restoreFocus = true) => {
       this.picker.dismiss();
       this.picker = null;
@@ -71,6 +76,18 @@ export default class SwiftCode extends View {
       cx.notify();
     }, (file, cx) => this.openFile(file, false, cx, true), cx);
     cx.notify();
+  }
+
+  sourceDiff() {
+    return this.activity === "Source Control" ? this.sourceControl?.diff : null;
+  }
+
+  openSourceControl(cx) {
+    const scope = this.fileScope();
+    if (!scope.folder) return;
+    this.activity = "Source Control";
+    this.sourceControl ??= new GitPanel(scope);
+    this.sourceControl.refresh(cx);
   }
 
   selectFolder(cx) {
@@ -99,9 +116,12 @@ export default class SwiftCode extends View {
         this.picker?.close(cx, false);
         this.contentSearch?.dispose();
         this.contentSearch = null;
+        this.sourceControl?.dispose();
+        this.sourceControl = null;
         this.root = resolved;
         this.explorer.openRoot(this.root, cx);
         if (this.activity === "Search") this.openContentSearch(cx);
+        if (this.activity === "Source Control") this.openSourceControl(cx);
       } catch {
         this.folderError = "Could not open folder";
       } finally {
@@ -138,6 +158,7 @@ export default class SwiftCode extends View {
     const colors = theme();
     if (!checking()) this.refreshEditors(colors, cx);
     const tab = this.editorTabs.active;
+    const diff = this.sourceDiff();
     const heading = (label) => div().font_semibold().child(label);
     const panel = () => v_flex().w(218).gap(10).p(12).bg(colors.raised);
     const button = (id, label, action, selected = false) =>
@@ -149,13 +170,14 @@ export default class SwiftCode extends View {
       .track_focus(this.workspaceFocus).on_key_down((event, cx) => {
         if (event.keystroke === "ctrl-p") this.openFilenamePicker(cx);
         else if (event.keystroke === "ctrl-shift-f") this.openContentSearch(cx);
-        else if (event.keystroke === "ctrl-s") this.editorTabs.save(this.editorTabs.active, cx);
+        else if (event.keystroke === "ctrl-s" && !diff) this.editorTabs.save(this.editorTabs.active, cx);
         else return;
         cx.stop_propagation();
       })
       .child(v_flex().h_full().gap(4).p(6).bg(colors.raised)
         .children(activities.map((activity) => button(activity, activity, (_event, cx) => {
           if (activity === "Search") this.openContentSearch(cx);
+          else if (activity === "Source Control") this.openSourceControl(cx);
           else {
             this.activity = activity;
             cx.notify();
@@ -175,11 +197,17 @@ export default class SwiftCode extends View {
             cx.notify();
           }),
         ))
+        .when(this.activity === "Source Control" && Boolean(this.sourceControl),
+          (sidebar) => sidebar.child(this.sourceControl.render(colors)))
         .when(this.activity === "Search" && Boolean(this.contentSearch),
           (sidebar) => sidebar.child(this.contentSearch.render(colors))))
-      .child(this.editorTabs.render(colors))
+      .child(diff ? this.sourceControl.renderDiff(colors, (cx) => {
+        this.sourceControl.closeDiff();
+        (this.editorTabs.active?.editor ?? this.workspaceFocus).focus();
+        cx.notify();
+      }) : this.editorTabs.render(colors))
       .child(panel().h_full().child(heading("Outline")).child(renderOutline(
-        tab, this.editorTabs.outline(tab), colors,
+        tab, diff ? [] : this.editorTabs.outline(tab), colors,
         (tab, entry, cx) => this.editorTabs.navigateOutline(tab, entry, cx),
       )))
       .when(Boolean(this.picker), (workspace) => workspace.child(this.picker.render(colors)));

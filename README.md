@@ -43,3 +43,9 @@ Markdown heading discovery uses [CommonMark.js 0.31.2](https://github.com/common
 Source symbol discovery reuses [SwiftTree's Outline logic](https://github.com/kalstein00/herdr-swift-tree/blob/c92b25d318516fc81d6e18bf2cf691e82ba07677/mods/swifttree/preview-web/function-outline.js) and its pinned Lezer parsers. Herdr provides the native editing surface and syntax highlighting.
 
 The native editor journey uses `Alpha.txt`, `Beta.txt`, and `Gamma.txt` with distinct contents on each test target. Capture the two consecutive previews, the strip after keeping Alpha and Beta and previewing Gamma, and each pending buffer after a terminal round trip. Use `tests/assert-editor-journey.py <captures> <windows|linux> <local|ssh>` with Python 3 and Tesseract to check those frames. Run `--help` for options.
+
+## Review and commit Git changes
+
+Open **Source Control** to review changes under the selected workspace folder. Select a file under **Changes** or **Staged** to inspect its working-tree or staged diff. **Stage** and **Unstage** update the repository's Git index. Enter a commit message after reviewing the staged files and select **Commit**. Use **Refresh** to pick up changes made in another terminal or client.
+
+SwiftCode commits the reviewed index on the current branch. If the staged selection changes or contains files outside the workspace, the commit stops. Use the terminal for merge commits, detached HEAD, or workflows that require Git's commit hooks.
