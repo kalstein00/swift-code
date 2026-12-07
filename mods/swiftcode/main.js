@@ -2,7 +2,8 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { checking, exec, home, props, theme } from "herdr";
 import { EditorTabs } from "./editor-tabs.js";
-import { isWindowsPath, workspaceFiles } from "./files.js";
+import { isWindowsPath } from "./files.js";
+import { Explorer } from "./explorer.js";
 
 const activities = ["File Explorer", "Search", "Source Control", "Settings"];
 
@@ -15,28 +16,13 @@ export default class SwiftCode extends View {
     this.folder = InputState.new({ value: this.root, placeholder: "Absolute folder path" });
     this.folderError = "";
     this.selecting = false;
-    this.files = [];
-    this.filesError = "";
-    this.fileListing = 0;
     this.editorTabs = new EditorTabs(this.machine);
+    this.explorer = new Explorer(this.machine, (...args) => this.editorTabs.open(...args), cx);
     this.folder.on("submit", (_event, cx) => this.selectFolder(cx));
-    if (!checking()) this.refreshFiles(cx);
-  }
-
-  refreshFiles(cx) {
-    const root = this.root;
-    const listing = ++this.fileListing;
-    this.files = [];
-    this.filesError = "";
-    cx.spawn(async (cx) => {
-      try {
-        const files = await workspaceFiles(root, this.machine);
-        if (listing === this.fileListing) this.files = files;
-      } catch {
-        if (listing === this.fileListing) this.filesError = "Could not list files";
-      }
-      cx.notify();
-    });
+    if (!checking()) {
+      this.explorer.openRoot(this.root, cx);
+      this.explorer.watch(cx);
+    }
   }
 
   selectFolder(cx) {
@@ -63,7 +49,7 @@ export default class SwiftCode extends View {
         const resolved = windowsPath ? result.stdout : result.stdout.replace(/\n$/, "");
         if (result.code !== 0 || !resolved) throw new Error();
         this.root = resolved;
-        this.refreshFiles(cx);
+        this.explorer.openRoot(this.root, cx);
       } catch {
         this.folderError = "Could not open folder";
       } finally {
@@ -95,11 +81,7 @@ export default class SwiftCode extends View {
         .child(Input.new(this.folder))
         .child(button("workspace-select-folder", this.selecting ? "Opening…" : "Open folder", (_event, cx) => this.selectFolder(cx)))
         .child(div().child(this.folderError))
-        .when(this.activity === "File Explorer", (sidebar) => sidebar
-          .child(div().child(this.filesError))
-          .child(v_flex().flex_1().min_h(0).overflow_y_scroll()
-            .children(this.files.map((file) => button(file.path, file.name, (event, cx) =>
-              this.editorTabs.open(file, event.click_count >= 2, cx)))))))
+        .when(this.activity === "File Explorer", (sidebar) => sidebar.child(this.explorer.render(colors))))
       .child(this.editorTabs.render(colors))
       .child(panel().h_full().child(heading("Outline")));
   }
