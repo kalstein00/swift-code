@@ -1,7 +1,20 @@
 import { Editor, EditorState, h_flex, v_flex } from "gpui-base";
 import { div } from "gpui-kit";
 import { readTextFile } from "herdr";
-import { saveDocument } from "./document-write.js";
+import { ChangedOnDisk, saveDocument } from "./document-write.js";
+
+function firstDifferingLine(pending, remote) {
+  const localLines = pending.split("\n");
+  const remoteLines = remote.split("\n");
+  let line = 0;
+  while (line < localLines.length && localLines[line] === remoteLines[line]) line++;
+  return line === localLines.length && line === remoteLines.length ? null : line + 1;
+}
+
+function textForSave(tab, text) {
+  return tab.original.includes("\r\n") && !tab.original.replace(/\r\n/g, "").includes("\n")
+    ? text.replace(/\r?\n/g, "\r\n") : text;
+}
 
 export class EditorTabs {
   constructor(machine) {
@@ -123,21 +136,39 @@ export class EditorTabs {
       return;
     }
     const text = tab.editor.value();
-    const value = tab.original.includes("\r\n") && !tab.original.replace(/\r\n/g, "").includes("\n")
-      ? text.replace(/\r?\n/g, "\r\n") : text;
+    const value = textForSave(tab, text);
     tab.saving = true;
     this.error = "";
     cx.notify();
     cx.spawn(async (cx) => {
       let saved = false;
       try {
-        await saveDocument(this.machine, tab.path, tab.original, value);
+        let alreadySaved = false;
+        if (this.machine) {
+          const remote = await readTextFile(tab.path, { on: this.machine });
+          alreadySaved = remote === value;
+          if (!alreadySaved && remote !== tab.original) {
+            this.showConflict(tab, remote);
+            return;
+          }
+        }
+        if (!alreadySaved) await saveDocument(this.machine, tab.path, tab.original, value);
         tab.original = value;
         tab.savedText = text;
         tab.dirty = tab.editor.value() !== text;
+        this.dismissConflict(tab);
         saved = true;
         if (closeAfter && !tab.dirty) this.remove(tab);
-      } catch {
+      } catch (error) {
+        if (error instanceof ChangedOnDisk) {
+          try {
+            const remote = await readTextFile(tab.path, { on: this.machine });
+            this.showConflict(tab, remote);
+            return;
+          } catch {
+            // Keep the pending text even if the owner disconnects again.
+          }
+        }
         this.error = `Could not save ${tab.name}. Your edits are still open.`;
       } finally {
         tab.saving = false;
@@ -149,6 +180,21 @@ export class EditorTabs {
         cx.notify();
       }
     });
+  }
+
+  showConflict(tab, remote) {
+    this.dismissConflict(tab);
+    const pending = textForSave(tab, tab.editor.value());
+    const localEditor = EditorState.new({ value: pending, readonly: true, soft_wrap: true });
+    const remoteEditor = EditorState.new({ value: remote ?? "", readonly: true, soft_wrap: true });
+    tab.conflict = { remote, pending, localEditor, remoteEditor };
+  }
+
+  dismissConflict(tab) {
+    if (!tab.conflict) return;
+    tab.conflict.localEditor.release();
+    tab.conflict.remoteEditor.release();
+    tab.conflict = null;
   }
 
   close(tab, cx) {
@@ -170,7 +216,34 @@ export class EditorTabs {
       this.active = replacement;
       replacement?.editor.focus();
     }
+    this.dismissConflict(tab);
     tab.editor.release();
+  }
+
+  renderConflict(tab, colors) {
+    const { remote, pending, localEditor, remoteEditor } = tab.conflict;
+    const difference = remote === null ? null : firstDifferingLine(pending, remote);
+    const endingsOnly = remote !== null && difference !== null
+      && pending.replace(/\r\n/g, "\n") === remote.replace(/\r\n/g, "\n");
+    const message = remote === null ? "Remote file is missing"
+      : difference === null ? "Both versions have the same text"
+        : endingsOnly ? `Line endings differ at line ${difference}`
+        : `Remote file changed · first difference at line ${difference}`;
+    const pane = (label, state) => v_flex().flex_1().min_w(0).min_h(0).h_full()
+      .child(div().px(8).py(5).bg(colors.raised).child(label))
+      .child(div().flex_1().min_h(0).child(Editor.new(state).size_full()));
+    return v_flex().flex_1().min_h(0)
+      .child(h_flex().p(8).gap(8).items_center()
+        .child(div().flex_1().min_w(0).child(message))
+        .child(div().id("dismiss-conflict").flex_none().rounded(4).px(7).py(4).bg(colors.raised).cursor_pointer()
+          .child("Back to editing").on_click((_event, cx) => {
+            this.dismissConflict(tab);
+            tab.editor.focus();
+            cx.notify();
+          })))
+      .child(h_flex().flex_1().min_h(0).gap(2)
+        .child(pane("Your pending edits", localEditor))
+        .child(pane("Remote version", remoteEditor)));
   }
 
   renderClosePrompt(colors) {
@@ -214,7 +287,8 @@ export class EditorTabs {
     }
     if (this.error) view.child(div().p(10).child(this.error));
     if (this.closing) view.child(this.renderClosePrompt(colors));
-    if (this.active) view.child(div().flex_1().min_h(0).child(Editor.new(this.active.editor).size_full()));
+    if (this.active?.conflict) view.child(this.renderConflict(this.active, colors));
+    else if (this.active) view.child(div().flex_1().min_h(0).child(Editor.new(this.active.editor).size_full()));
     else if (!this.error) view.child(div().p(16).text_color(colors.dim).child("Select a file to open it"));
     return view;
   }

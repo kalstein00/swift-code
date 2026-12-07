@@ -30,4 +30,6 @@ Press **Ctrl+S** to save the active file on its owning machine. When closing a t
 
 Saving replaces the file atomically and requires write access to the file's parent directory. If the write fails, the tab keeps your pending edits.
 
+After an SSH interruption, press **Ctrl+S** when the connection returns. If the remote file changed, the editor shows your pending text beside the remote version. The remote copy stays on disk while you compare the two.
+
 The native editor journey uses `Alpha.txt`, `Beta.txt`, and `Gamma.txt` with distinct contents on each test target. Capture the two consecutive previews, the strip after keeping Alpha and Beta and previewing Gamma, and each pending buffer after a terminal round trip. Use `tests/assert-editor-journey.py <captures> <windows|linux> <local|ssh>` with Python 3 and Tesseract to check those frames. Run `--help` for options.
