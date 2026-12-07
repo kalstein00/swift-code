@@ -2,9 +2,30 @@
 
 SwiftCode is a native editor workspace mod for Herdr App.
 
-## Open a workspace
+## Install or update
 
-Copy the `swiftcode` and `swiftcode-launcher` folders from `mods/` into the Herdr App home’s `mods/` directory. SwiftCode requires Herdr App 0.1.20 or later.
+Install [Herdr App](https://herdr.dev/download/) 0.1.20 or later on your Windows or Linux desktop. Download `SwiftCode.zip` from the [latest release](https://github.com/kalstein00/swift-code/releases/latest). Close Herdr App before installing or updating.
+
+Extract the ZIP into the Herdr App home. The archive already contains a `mods/` directory with both `swiftcode` and `swiftcode-launcher`. You can also copy just those two directories into the profile's existing `mods/` directory. Install on the desktop client when editing SSH workspaces.
+
+**Windows (PowerShell)** — run this from the download directory:
+
+```powershell
+$appHome = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } elseif ($env:XDG_CONFIG_HOME) { Join-Path $env:XDG_CONFIG_HOME 'herdr-app' } else { Join-Path $HOME '.config/herdr-app' }
+Expand-Archive -LiteralPath .\SwiftCode.zip -DestinationPath $appHome -Force
+```
+
+**Linux** — run this from the download directory:
+
+```sh
+app_home=${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app}
+mkdir -p "$app_home"
+unzip -o SwiftCode.zip -d "$app_home"
+```
+
+If you start Herdr with a different profile, use that profile's directory as the destination. To verify the download, compare the ZIP's SHA-256 with the release notes using `Get-FileHash .\SwiftCode.zip` on Windows or `sha256sum SwiftCode.zip` on Linux.
+
+## Open a workspace
 
 In a Herdr space, open the command palette and choose **Open SwiftCode**. Repeating the command returns to that space’s existing SwiftCode tab. The Activity Bar opens File Explorer, Search, Source Control, and Settings. The Outline sits to the right of the editor area.
 
