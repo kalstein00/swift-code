@@ -9,6 +9,7 @@ import { ContentSearch } from "./content-search-view.js";
 import { editorSettings, renderEditorSettings, syntaxTheme } from "./editor-settings.js";
 import { renderOutline } from "./outline-view.js";
 import { GitPanel } from "./git-panel.js";
+import { P4Panel } from "./p4-panel.js";
 
 const activities = ["File Explorer", "Search", "Source Control", "Settings"];
 
@@ -26,6 +27,7 @@ export default class SwiftCode extends View {
     this.picker = null;
     this.contentSearch = null;
     this.sourceControl = null;
+    this.sourceProvider = "git";
     this.explorer = new Explorer(this.machine, (...args) => this.openFile(...args), cx);
     this.folder.on("submit", (_event, cx) => this.selectFolder(cx));
     this.folder.on("focus", () => { this.folderFocused = true; });
@@ -48,7 +50,7 @@ export default class SwiftCode extends View {
   }
 
   openFile(file, keep, cx, focus, location) {
-    if (this.sourceDiff()) this.sourceControl.closeDiff();
+    if (this.activity === "Source Control") this.sourceControl?.closeDiff();
     const scope = this.fileScope();
     this.editorTabs.open(file, keep, cx, focus, (path) => rememberFile(scope, path), location);
   }
@@ -82,11 +84,16 @@ export default class SwiftCode extends View {
     return this.activity === "Source Control" ? this.sourceControl?.diff : null;
   }
 
-  openSourceControl(cx) {
+  openSourceControl(cx, provider = this.sourceProvider) {
     const scope = this.fileScope();
     if (!scope.folder) return;
     this.activity = "Source Control";
-    this.sourceControl ??= new GitPanel(scope);
+    if (provider !== this.sourceProvider) {
+      this.sourceControl?.dispose();
+      this.sourceControl = null;
+      this.sourceProvider = provider;
+    }
+    this.sourceControl ??= provider === "p4" ? new P4Panel(scope) : new GitPanel(scope);
     this.sourceControl.refresh(cx);
   }
 
@@ -198,7 +205,8 @@ export default class SwiftCode extends View {
           }),
         ))
         .when(this.activity === "Source Control" && Boolean(this.sourceControl),
-          (sidebar) => sidebar.child(this.sourceControl.render(colors)))
+          (sidebar) => sidebar.child(this.sourceControl.render(colors, (cx, provider) =>
+            this.openSourceControl(cx, provider))))
         .when(this.activity === "Search" && Boolean(this.contentSearch),
           (sidebar) => sidebar.child(this.contentSearch.render(colors))))
       .child(diff ? this.sourceControl.renderDiff(colors, (cx) => {

@@ -1,36 +1,15 @@
-import { Editor, EditorState, h_flex, Input, InputState, v_flex } from "gpui-base";
+import { h_flex, Input, InputState, v_flex } from "gpui-base";
 import { div } from "gpui-kit";
 import { GitSource } from "./git-source.js";
+import { pathLabel, sourceButton, sourceDiffView, sourceHeader } from "./source-control-view.js";
+import { SourcePanel } from "./source-panel.js";
 
-function pathLabel(path) {
-  return path.replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/\t/g, "\\t");
-}
-
-export class GitPanel {
+export class GitPanel extends SourcePanel {
   constructor(scope) {
+    super();
     this.source = new GitSource(scope);
     this.entries = [];
     this.message = InputState.new({ placeholder: "Commit message" });
-    this.busy = false;
-    this.disposed = false;
-  }
-
-  run(cx, action) {
-    if (this.busy || this.disposed) return;
-    this.busy = true;
-    this.error = "";
-    this.notice = "";
-    cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        await action(cx);
-      } catch (error) {
-        this.error = error.message;
-      } finally {
-        this.busy = false;
-        if (!this.disposed) cx.notify();
-      }
-    });
   }
 
   refresh(cx) {
@@ -50,21 +29,9 @@ export class GitPanel {
   }
 
   async readDiff(entry, staged) {
+    const revision = this.diffRevision;
     const text = await this.source.diff(entry, staged);
-    if (this.disposed) return;
-    this.selected = { path: entry.path, staged };
-    const value = text || "No textual diff";
-    if (this.diff) {
-      if (this.diff.value() !== value) this.diff.set_value(value);
-    } else {
-      this.diff = EditorState.new({ value, readonly: true, language: "diff" });
-    }
-  }
-
-  closeDiff() {
-    this.diff?.release();
-    this.diff = null;
-    this.selected = null;
+    this.showDiff({ path: entry.path, staged }, text, revision);
   }
 
   inspect(entry, staged, cx) {
@@ -96,17 +63,12 @@ export class GitPanel {
   }
 
   dispose() {
-    this.disposed = true;
-    this.closeDiff();
+    super.dispose();
     this.message.release();
   }
 
-  render(colors) {
-    const button = (id, label, action, disabled = this.busy) => div().id(id)
-      .px(7).py(4).rounded(4).text_size(13).bg(colors.hover)
-      .when(disabled, (item) => item.text_color(colors.dim))
-      .when(!disabled, (item) => item.cursor_pointer().on_click(action))
-      .child(label);
+  render(colors, selectSource) {
+    const button = (id, label, action) => sourceButton(colors, id, label, action, { disabled: this.busy });
     const group = (label, entries, staged) => v_flex().gap(3)
       .child(div().py(3).font_semibold().child(label))
       .children(entries.map((entry) => {
@@ -128,8 +90,7 @@ export class GitPanel {
     const changed = this.entries.filter((entry) => entry.changed && !entry.unmerged);
     const conflicts = this.entries.filter((entry) => entry.unmerged);
     return v_flex().flex_1().min_h(0).gap(6)
-      .child(h_flex().items_center().justify_between().child("Git")
-        .child(button("git-refresh", this.busy ? "Working…" : "Refresh", (_event, cx) => this.refresh(cx))))
+      .child(sourceHeader(colors, "git", this.busy, (cx) => this.refresh(cx), selectSource))
       .when(Boolean(this.error), (panel) => panel.child(div().text_color(colors.blocked).child(this.error)))
       .when(Boolean(this.notice), (panel) => panel.child(div().child(this.notice)))
       .when(Boolean(this.source.root) && !this.entries.length && !this.busy,
@@ -145,12 +106,6 @@ export class GitPanel {
 
   renderDiff(colors, close) {
     const { path, staged } = this.selected;
-    return v_flex().flex_1().min_w(0).min_h(0).h_full()
-      .child(h_flex().p(9).gap(8).items_center().bg(colors.raised)
-        .child(div().flex_1().min_w(0).truncate().child(`${staged ? "Staged" : "Working tree"} · ${pathLabel(path)}`))
-        .child(div().id("git-close-diff").cursor_pointer().child("Close diff").on_click((_event, cx) => close(cx))))
-      .child(div().flex_1().min_h(0).child(
-        Editor.new(this.diff).size_full().bg(colors.surface),
-      ));
+    return sourceDiffView(this.diff, `${staged ? "Staged" : "Working tree"} · ${pathLabel(path)}`, colors, close);
   }
 }

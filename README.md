@@ -49,3 +49,9 @@ The native editor journey uses `Alpha.txt`, `Beta.txt`, and `Gamma.txt` with dis
 Open **Source Control** to review changes under the selected workspace folder. Select a file under **Changes** or **Staged** to inspect its working-tree or staged diff. **Stage** and **Unstage** update the repository's Git index. Enter a commit message after reviewing the staged files and select **Commit**. Use **Refresh** to pick up changes made in another terminal or client.
 
 SwiftCode commits the reviewed index on the current branch. If the staged selection changes or contains files outside the workspace, the commit stops. Use the terminal for merge commits, detached HEAD, or workflows that require Git's commit hooks.
+
+## Review and submit Perforce changes
+
+Install the `p4` CLI and configure and authenticate a Perforce client on the workspace's machine. In **Source Control**, select **Perforce** and choose an existing numbered pending changelist. Under **Workspace files**, **Edit** opens a tracked file for editing, **Add** opens a new file, and **Delete** removes the local file and opens it for deletion.
+
+Select an opened file to inspect its diff, then select **Submit** for the chosen changelist. SwiftCode checks the numbered changelist for changes and files outside the selected folder before sending the reviewed file list to Perforce. Keep the changelist's membership stable while submitting. Use the terminal for stream specs and to create numbered changelists.
