@@ -2,6 +2,7 @@ import { Editor, EditorState, h_flex, v_flex } from "gpui-base";
 import { div } from "gpui-kit";
 import { readTextFile } from "herdr";
 import { ChangedOnDisk, saveDocument } from "./document-write.js";
+import { markdownOutline } from "./markdown-outline.js";
 
 function firstDifferingLine(pending, remote) {
   const localLines = pending.split("\n");
@@ -100,6 +101,20 @@ export class EditorTabs {
       return;
     }
     tab.editor.set_selected_range({ start: offset + match.start, end: offset + match.end });
+  }
+
+  outline(tab) {
+    if (!tab || tab.conflict || !/\.(?:md|markdown|mdown|mkd|mkdn)$/i.test(tab.name)) return [];
+    const text = tab.editor.value();
+    if (tab.outline?.text !== text) tab.outline = { text, entries: markdownOutline(text) };
+    return tab.outline.entries;
+  }
+
+  navigateOutline(tab, entry, cx) {
+    if (tab !== this.active || !this.outline(tab).includes(entry)) return;
+    tab.editor.focus();
+    tab.editor.set_selected_range({ start: entry.offset, end: entry.offset });
+    cx.notify();
   }
 
   createTab(file, text, kept) {

@@ -7,6 +7,7 @@ import { Explorer } from "./explorer.js";
 import { FilenamePicker, rememberFile } from "./filename-picker.js";
 import { ContentSearch } from "./content-search-view.js";
 import { editorSettings, renderEditorSettings, syntaxTheme } from "./editor-settings.js";
+import { renderOutline } from "./outline-view.js";
 
 const activities = ["File Explorer", "Search", "Source Control", "Settings"];
 
@@ -136,6 +137,7 @@ export default class SwiftCode extends View {
   render(cx) {
     const colors = theme();
     if (!checking()) this.refreshEditors(colors, cx);
+    const tab = this.editorTabs.active;
     const heading = (label) => div().font_semibold().child(label);
     const panel = () => v_flex().w(218).gap(10).p(12).bg(colors.raised);
     const button = (id, label, action, selected = false) =>
@@ -176,7 +178,10 @@ export default class SwiftCode extends View {
         .when(this.activity === "Search" && Boolean(this.contentSearch),
           (sidebar) => sidebar.child(this.contentSearch.render(colors))))
       .child(this.editorTabs.render(colors))
-      .child(panel().h_full().child(heading("Outline")))
+      .child(panel().h_full().child(heading("Outline")).child(renderOutline(
+        tab, this.editorTabs.outline(tab), colors,
+        (tab, entry, cx) => this.editorTabs.navigateOutline(tab, entry, cx),
+      )))
       .when(Boolean(this.picker), (workspace) => workspace.child(this.picker.render(colors)));
   }
 }

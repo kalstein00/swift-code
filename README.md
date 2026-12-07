@@ -36,4 +36,8 @@ SwiftCode uses Herdr's built-in language grammars and active theme for syntax hi
 
 Changing the Herdr theme keeps the file's text and selection. In Herdr 0.1.20, refreshing syntax colors starts a fresh undo history and returns the editor viewport to the selection.
 
+The **Outline** shows headings from the active Markdown editor, including pending edits. Select a heading to move the caret to it. Switching to a file with no Outline entries clears the list.
+
+Markdown heading discovery uses [CommonMark.js 0.31.2](https://github.com/commonmark/commonmark.js/tree/0.31.2). The bundled copy includes an ES module adapter and a source-position correction for headings after link definitions.
+
 The native editor journey uses `Alpha.txt`, `Beta.txt`, and `Gamma.txt` with distinct contents on each test target. Capture the two consecutive previews, the strip after keeping Alpha and Beta and previewing Gamma, and each pending buffer after a terminal round trip. Use `tests/assert-editor-journey.py <captures> <windows|linux> <local|ssh>` with Python 3 and Tesseract to check those frames. Run `--help` for options.
