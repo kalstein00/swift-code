@@ -1,7 +1,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { checking, exec, home, nextCommand, props, theme } from "herdr";
-import { EditorTabs } from "./editor-tabs.js";
+import { EditorGroups } from "./editor-groups.js";
 import { isWindowsPath } from "./files.js";
 import { Explorer } from "./explorer.js";
 import { FilenamePicker, rememberFile } from "./filename-picker.js";
@@ -22,7 +22,7 @@ export default class SwiftCode extends View {
     this.folder = InputState.new({ value: this.root, placeholder: "Absolute folder path" });
     this.folderError = "";
     this.selecting = false;
-    this.editorTabs = new EditorTabs(this.machine, editorSettings(), syntaxTheme(theme()));
+    this.editorTabs = new EditorGroups(this.machine, editorSettings(), syntaxTheme(theme()));
     this.workspaceFocus = cx.focus_handle();
     this.picker = null;
     this.contentSearch = null;

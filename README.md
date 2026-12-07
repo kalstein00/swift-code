@@ -26,6 +26,8 @@ Press **Ctrl+Shift+F** to search workspace contents with ripgrep on the workspac
 
 Select a file in File Explorer to preview it in the native editor. Select another file to reuse the preview tab. Double-click a file or edit its text to keep the tab. An asterisk marks pending changes. Use the editor tab strip to return to a file with its edits intact, including after switching to a Herdr terminal tab.
 
+Use **Split right** or **Split down** to arrange two editor groups. Click a group before opening files so its tabs and the Outline follow that group. Both views of the same file share unsaved text. Each keeps its own primary selection range. Herdr 0.1.20 can scroll a reference view back to its caret during synchronization if the caret is offscreen. The native selection API restores a backward selection with its caret at the end.
+
 Press **Ctrl+S** to save the active file on its owning machine. When closing a tab with pending edits, choose **Save** to write and close it, **Discard** to close it with its last saved contents intact, or **Cancel** to keep editing.
 
 Saving replaces the file atomically and requires write access to the file's parent directory. If the write fails, the tab keeps your pending edits.

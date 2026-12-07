@@ -3,6 +3,7 @@ import { div } from "gpui-kit";
 import { readTextFile } from "herdr";
 import { ChangedOnDisk, saveDocument } from "./document-write.js";
 import { outlineProvider } from "./document-outline.js";
+import { mirrorEdit } from "./editor-sync.js";
 
 function firstDifferingLine(pending, remote) {
   const localLines = pending.split("\n");
@@ -18,10 +19,13 @@ function textForSave(tab, text) {
 }
 
 export class EditorTabs {
-  constructor(machine, settings, syntax) {
+  constructor(machine, settings, syntax, documents, activate, isSelected) {
     this.machine = machine;
     this.settings = settings;
     this.syntax = syntax;
+    this.documents = documents;
+    this.activate = activate;
+    this.isSelected = isSelected;
     this.tabs = new Map();
     this.pending = new Map();
     this.active = null;
@@ -56,7 +60,7 @@ export class EditorTabs {
     this.pending.set(file.path, request);
     cx.spawn(async (cx) => {
       try {
-        const text = await readTextFile(file.path, { on: this.machine });
+        const text = this.documents.get(file.path)?.original ?? await readTextFile(file.path, { on: this.machine });
         if (text === null) throw new Error("File unavailable");
         const current = request.selection === this.selection;
         if (!current && !request.keep) return;
@@ -64,7 +68,7 @@ export class EditorTabs {
         if (!tab.kept) {
           if (this.preview) {
             this.tabs.delete(this.preview.path);
-            this.preview.editor.release();
+            this.release(this.preview);
           }
           this.preview = tab;
         }
@@ -120,9 +124,18 @@ export class EditorTabs {
   createTab(file, text, kept) {
     const extension = file.name.match(/\.([^.]+)$/)?.[1].toLowerCase();
     const language = extension === "txt" ? undefined : extension ?? file.name;
-    const tab = { ...file, language, outlineProvider: outlineProvider(extension), original: text, kept, dirty: false };
-    this.createEditor(tab, text);
-    tab.savedText = tab.editor.value();
+    let document = this.documents.get(file.path);
+    const tab = { ...file, language, outlineProvider: outlineProvider(extension),
+      kept: kept || Boolean(document && document.text !== document.savedText), group: this,
+      get dirty() { return this.document.text !== this.document.savedText; } };
+    this.createEditor(tab, document?.text ?? text);
+    if (!document) {
+      const value = tab.editor.value();
+      document = { original: text, text: value, savedText: value, views: new Set() };
+      this.documents.set(file.path, document);
+    }
+    tab.document = document;
+    document.views.add(tab);
     return tab;
   }
 
@@ -132,11 +145,34 @@ export class EditorTabs {
       soft_wrap: this.settings.wrap, tab_size: this.settings.tabSize, hard_tabs: this.settings.hardTabs,
     });
     tab.editor = editor;
-    editor.on("focus", () => { tab.focused = true; });
+    editor.on("focus", (_event, cx) => {
+      tab.focused = true;
+      this.activate(cx);
+    });
     editor.on("blur", () => { tab.focused = false; });
     editor.on("change", (_event, cx) => {
-      tab.dirty = editor.value() !== tab.savedText;
-      this.keep(tab);
+      const document = tab.document;
+      if (document.syncing || tab.editor !== editor) return;
+      const value = editor.value();
+      if (value === document.text) return;
+      const caret = editor.selected_range().end;
+      document.text = value;
+      document.syncing = true;
+      try {
+        for (const view of document.views) {
+          view.group.keep(view);
+          if (view !== tab) {
+            const before = view.editor.value();
+            if (before !== value) mirrorEdit(view.editor, before, value, caret);
+            if (view.conflict) {
+              view.conflict.pending = textForSave(document, value);
+              view.conflict.localEditor.set_value(view.conflict.pending);
+            }
+          }
+        }
+      } finally {
+        document.syncing = false;
+      }
       cx.notify();
     });
   }
@@ -173,14 +209,14 @@ export class EditorTabs {
 
   select(tab, focus = true) {
     this.active = tab;
-    if (focus) tab.editor.focus();
+    if (focus && this.isSelected()) tab.editor.focus();
   }
 
   save(tab, cx, closeAfter = false) {
     if (!tab) return;
-    if (tab.saving) {
-      tab.queuedSave = true;
-      tab.closeAfterSave ||= closeAfter;
+    const document = tab.document;
+    if (document.saving) {
+      if (closeAfter || !document.queuedSave?.closeAfter) document.queuedSave = { tab, closeAfter };
       return;
     }
     if (!tab.dirty) {
@@ -190,9 +226,9 @@ export class EditorTabs {
       }
       return;
     }
-    const text = tab.editor.value();
-    const value = textForSave(tab, text);
-    tab.saving = true;
+    const text = document.text;
+    const value = textForSave(document, text);
+    document.saving = true;
     this.error = "";
     cx.notify();
     cx.spawn(async (cx) => {
@@ -202,16 +238,15 @@ export class EditorTabs {
         if (this.machine) {
           const remote = await readTextFile(tab.path, { on: this.machine });
           alreadySaved = remote === value;
-          if (!alreadySaved && remote !== tab.original) {
+          if (!alreadySaved && remote !== document.original) {
             this.showConflict(tab, remote);
             return;
           }
         }
-        if (!alreadySaved) await saveDocument(this.machine, tab.path, tab.original, value);
-        tab.original = value;
-        tab.savedText = text;
-        tab.dirty = tab.editor.value() !== text;
-        this.dismissConflict(tab);
+        if (!alreadySaved) await saveDocument(this.machine, tab.path, document.original, value);
+        document.original = value;
+        document.savedText = text;
+        for (const view of document.views) view.group.dismissConflict(view);
         saved = true;
         if (closeAfter && !tab.dirty) this.remove(tab);
       } catch (error) {
@@ -226,12 +261,12 @@ export class EditorTabs {
         }
         this.error = `Could not save ${tab.name}. Your edits are still open.`;
       } finally {
-        tab.saving = false;
-        const queued = tab.queuedSave;
-        const closeQueued = tab.closeAfterSave;
-        tab.queuedSave = false;
-        tab.closeAfterSave = false;
-        if (saved && queued && this.tabs.get(tab.path) === tab) this.save(tab, cx, closeAfter || closeQueued);
+        document.saving = false;
+        const queued = document.queuedSave;
+        document.queuedSave = null;
+        if (saved && queued && document.views.has(queued.tab)) {
+          queued.tab.group.save(queued.tab, cx, queued.closeAfter || (queued.tab === tab && closeAfter));
+        }
         cx.notify();
       }
     });
@@ -239,7 +274,7 @@ export class EditorTabs {
 
   showConflict(tab, remote) {
     this.dismissConflict(tab);
-    const pending = textForSave(tab, tab.editor.value());
+    const pending = textForSave(tab.document, tab.document.text);
     const localEditor = EditorState.new({ value: pending, readonly: true, soft_wrap: true });
     const remoteEditor = EditorState.new({ value: remote ?? "", readonly: true, soft_wrap: true });
     tab.conflict = { remote, pending, localEditor, remoteEditor };
@@ -253,8 +288,8 @@ export class EditorTabs {
   }
 
   close(tab, cx) {
-    if (tab.saving || this.closing) return;
-    if (tab.dirty) this.closing = tab;
+    if (tab.document.saving || this.closing) return;
+    if (tab.dirty && tab.document.views.size === 1) this.closing = tab;
     else this.remove(tab);
     cx.notify();
   }
@@ -269,9 +304,15 @@ export class EditorTabs {
     if (this.active === tab) {
       this.selection++;
       this.active = replacement;
-      replacement?.editor.focus();
+      if (this.isSelected()) replacement?.editor.focus();
     }
+    this.release(tab);
+  }
+
+  release(tab) {
     this.dismissConflict(tab);
+    tab.document.views.delete(tab);
+    if (!tab.document.views.size) this.documents.delete(tab.path);
     tab.editor.release();
   }
 
@@ -305,13 +346,13 @@ export class EditorTabs {
     const tab = this.closing;
     const action = (label, handle) => div().id(`close-${label}`).px(10).py(6)
       .rounded(4).bg(colors.raised).cursor_pointer().on_click((_event, cx) => {
-        if (tab.saving) return;
+        if (tab.document.saving) return;
         handle(cx);
       }).child(label);
     return v_flex().p(12).gap(6).bg(colors.popover)
       .child(div().child(`Save changes to ${tab.name}?`))
       .child(h_flex().gap(6)
-        .child(action(tab.saving ? "Saving…" : "Save", (cx) => this.save(tab, cx, true)))
+        .child(action(tab.document.saving ? "Saving…" : "Save", (cx) => this.save(tab, cx, true)))
         .child(action("Discard", (cx) => { this.remove(tab); cx.notify(); }))
         .child(action("Cancel", (cx) => {
           this.closing = null;
@@ -320,16 +361,24 @@ export class EditorTabs {
         })));
   }
 
-  render(colors) {
-    const view = v_flex().h_full().flex_1().min_w(0).min_h(0);
+  render(colors, id, selected, stacked, narrow) {
+    const view = v_flex().id(id).flex_1().min_w(0).min_h(0).overflow_hidden()
+      .when(stacked, (group) => group.w_full())
+      .when(!stacked, (group) => group.h_full())
+      .bg(colors.surface)
+      .border_t_1().border_color(selected ? colors.accent : colors.border)
+      .on_mouse_down("left", (_event, cx) => this.activate(cx));
     if (this.tabs.size) {
       const strip = h_flex().w_full().bg(colors.raised).overflow_x_scroll();
       for (const tab of this.tabs.values()) {
+        const label = `${tab.name}${tab.dirty ? " *" : tab.kept ? "" : " (Preview)"}`;
         strip.child(h_flex().id(tab.path).items_center()
           .bg(tab === this.active ? colors.surface : colors.raised)
           .child(div().id(`select:${tab.path}`).pl(10).py(9).cursor_pointer()
-          .child(`${tab.name}${tab.dirty ? " *" : tab.kept ? "" : " (Preview)"}`)
+          .when(narrow, (item) => item.max_w(160).truncate().tooltip(label))
+          .child(label)
           .on_click((_event, cx) => {
+            this.activate(cx);
             this.selection++;
             this.error = "";
             this.select(tab);
