@@ -122,6 +122,7 @@ export default class SwiftCode extends View {
       .track_focus(this.workspaceFocus).on_key_down((event, cx) => {
         if (event.keystroke === "ctrl-p") this.openFilenamePicker(cx);
         else if (event.keystroke === "ctrl-shift-f") this.openContentSearch(cx);
+        else if (event.keystroke === "ctrl-s") this.editorTabs.save(this.editorTabs.active, cx);
         else return;
         cx.stop_propagation();
       })

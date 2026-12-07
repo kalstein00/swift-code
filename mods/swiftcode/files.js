@@ -69,6 +69,7 @@ export async function listFolder(root, machine) {
         targetUnknown: entry[0] === "l" && !["d", "f"].includes(entry[1]),
       }));
   }
+  entries = entries.filter(({ name }) => !/^\.swiftcode-save-[A-Za-z0-9]{10}$/.test(name));
   entries.sort((a, b) => Number(b.directory) - Number(a.directory)
     || (windows ? compareNames(a.name.toLowerCase(), b.name.toLowerCase()) : 0)
     || compareNames(a.name, b.name));

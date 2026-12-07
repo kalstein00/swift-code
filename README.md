@@ -26,4 +26,8 @@ Press **Ctrl+Shift+F** to search workspace contents with ripgrep on the workspac
 
 Select a file in File Explorer to preview it in the native editor. Select another file to reuse the preview tab. Double-click a file or edit its text to keep the tab. An asterisk marks pending changes. Use the editor tab strip to return to a file with its edits intact, including after switching to a Herdr terminal tab.
 
+Press **Ctrl+S** to save the active file on its owning machine. When closing a tab with pending edits, choose **Save** to write and close it, **Discard** to close it with its last saved contents intact, or **Cancel** to keep editing.
+
+Saving replaces the file atomically and requires write access to the file's parent directory. If the write fails, the tab keeps your pending edits.
+
 The native editor journey uses `Alpha.txt`, `Beta.txt`, and `Gamma.txt` with distinct contents on each test target. Capture the two consecutive previews, the strip after keeping Alpha and Beta and previewing Gamma, and each pending buffer after a terminal round trip. Use `tests/assert-editor-journey.py <captures> <windows|linux> <local|ssh>` with Python 3 and Tesseract to check those frames. Run `--help` for options.

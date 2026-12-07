@@ -1,6 +1,7 @@
 import { Editor, EditorState, h_flex, v_flex } from "gpui-base";
 import { div } from "gpui-kit";
 import { readTextFile } from "herdr";
+import { saveDocument } from "./document-write.js";
 
 export class EditorTabs {
   constructor(machine) {
@@ -11,6 +12,7 @@ export class EditorTabs {
     this.preview = null;
     this.selection = 0;
     this.error = "";
+    this.closing = null;
   }
 
   open(file, keep, cx, focus = true, opened = () => {}, location = null) {
@@ -87,9 +89,9 @@ export class EditorTabs {
 
   createTab(file, text, kept) {
     const editor = EditorState.new({ value: text });
-    const tab = { ...file, original: text, editor, kept, dirty: false };
+    const tab = { ...file, original: text, savedText: editor.value(), editor, kept, dirty: false };
     editor.on("change", (_event, cx) => {
-      tab.dirty = editor.value() !== tab.original;
+      tab.dirty = editor.value() !== tab.savedText;
       this.keep(tab);
       cx.notify();
     });
@@ -106,24 +108,112 @@ export class EditorTabs {
     if (focus) tab.editor.focus();
   }
 
+  save(tab, cx, closeAfter = false) {
+    if (!tab) return;
+    if (tab.saving) {
+      tab.queuedSave = true;
+      tab.closeAfterSave ||= closeAfter;
+      return;
+    }
+    if (!tab.dirty) {
+      if (closeAfter) {
+        this.remove(tab);
+        cx.notify();
+      }
+      return;
+    }
+    const text = tab.editor.value();
+    const value = tab.original.includes("\r\n") && !tab.original.replace(/\r\n/g, "").includes("\n")
+      ? text.replace(/\r?\n/g, "\r\n") : text;
+    tab.saving = true;
+    this.error = "";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let saved = false;
+      try {
+        await saveDocument(this.machine, tab.path, tab.original, value);
+        tab.original = value;
+        tab.savedText = text;
+        tab.dirty = tab.editor.value() !== text;
+        saved = true;
+        if (closeAfter && !tab.dirty) this.remove(tab);
+      } catch {
+        this.error = `Could not save ${tab.name}. Your edits are still open.`;
+      } finally {
+        tab.saving = false;
+        const queued = tab.queuedSave;
+        const closeQueued = tab.closeAfterSave;
+        tab.queuedSave = false;
+        tab.closeAfterSave = false;
+        if (saved && queued && this.tabs.get(tab.path) === tab) this.save(tab, cx, closeAfter || closeQueued);
+        cx.notify();
+      }
+    });
+  }
+
+  close(tab, cx) {
+    if (tab.saving || this.closing) return;
+    if (tab.dirty) this.closing = tab;
+    else this.remove(tab);
+    cx.notify();
+  }
+
+  remove(tab) {
+    const tabs = [...this.tabs.values()];
+    const index = tabs.indexOf(tab);
+    const replacement = tabs[index + 1] ?? tabs[index - 1] ?? null;
+    this.tabs.delete(tab.path);
+    if (this.preview === tab) this.preview = null;
+    if (this.closing === tab) this.closing = null;
+    if (this.active === tab) {
+      this.selection++;
+      this.active = replacement;
+      replacement?.editor.focus();
+    }
+    tab.editor.release();
+  }
+
+  renderClosePrompt(colors) {
+    const tab = this.closing;
+    const action = (label, handle) => div().id(`close-${label}`).px(10).py(6)
+      .rounded(4).bg(colors.raised).cursor_pointer().on_click((_event, cx) => {
+        if (tab.saving) return;
+        handle(cx);
+      }).child(label);
+    return v_flex().p(12).gap(6).bg(colors.popover)
+      .child(div().child(`Save changes to ${tab.name}?`))
+      .child(h_flex().gap(6)
+        .child(action(tab.saving ? "Saving…" : "Save", (cx) => this.save(tab, cx, true)))
+        .child(action("Discard", (cx) => { this.remove(tab); cx.notify(); }))
+        .child(action("Cancel", (cx) => {
+          this.closing = null;
+          this.active?.editor.focus();
+          cx.notify();
+        })));
+  }
+
   render(colors) {
     const view = v_flex().h_full().flex_1().min_w(0).min_h(0);
     if (this.tabs.size) {
       const strip = h_flex().w_full().bg(colors.raised).overflow_x_scroll();
       for (const tab of this.tabs.values()) {
-        strip.child(div().id(tab.path).px(12).py(9).cursor_pointer()
+        strip.child(h_flex().id(tab.path).items_center()
           .bg(tab === this.active ? colors.background : colors.raised)
+          .child(div().id(`select:${tab.path}`).pl(10).py(9).cursor_pointer()
           .child(`${tab.name}${tab.dirty ? " *" : tab.kept ? "" : " (Preview)"}`)
           .on_click((_event, cx) => {
             this.selection++;
             this.error = "";
             this.select(tab);
             cx.notify();
-          }));
+          }))
+          .child(div().id(`close:${tab.path}`).px(7).py(9).cursor_pointer()
+            .child("×").on_click((_event, cx) => this.close(tab, cx))));
       }
       view.child(strip);
     }
     if (this.error) view.child(div().p(10).child(this.error));
+    if (this.closing) view.child(this.renderClosePrompt(colors));
     if (this.active) view.child(div().flex_1().min_h(0).child(Editor.new(this.active.editor).size_full()));
     else if (!this.error) view.child(div().p(16).text_color(colors.dim).child("Select a file to open it"));
     return view;

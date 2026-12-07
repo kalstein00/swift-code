@@ -16,6 +16,7 @@ export function ripgrepScope(windows, includeHidden = true) {
   const filenameSpool = windows ? "[0-9a-f]".repeat(32) : "[A-Za-z0-9]".repeat(10);
   const args = ["--no-config", "--no-require-git", "--follow", glob, "!.git", glob, "!**/.git/**",
     glob, `!.swiftcode-filename-${filenameSpool}`,
+    glob, `!.swiftcode-save-${"[A-Za-z0-9]".repeat(10)}`,
     // The reserved spools can also be reached through aliases to the scratch parent.
     glob, `!.herdr-swifttree-content-${randomPattern}/`,
     glob, `!.herdr-swifttree-content-${timestampPattern}-${randomPattern}/`,

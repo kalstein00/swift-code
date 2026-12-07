@@ -1,5 +1,5 @@
-import { Buffer } from "buffer";
 import { exec } from "herdr";
+import { base64Decode, base64Encode, utf8Decode, utf8Encode } from "./bytes.js";
 
 const pageBytes = 131072;
 
@@ -49,10 +49,10 @@ export async function pagedFilenameRecords(scope, windows, args, current) {
   if (spool.code !== 0 || !spool.stdout) throw new Error("Could not index filenames");
   const [path, length] = spool.stdout.split("\0");
   const size = Number(length);
-  const encoded = Buffer.from(path, "utf8").toString("base64");
+  const encoded = base64Encode(utf8Encode(path));
   const decode = `$file = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}'))`;
   const records = [];
-  let tail = Buffer.alloc(0);
+  let tail = new Uint8Array(0);
   try {
     if (!Number.isSafeInteger(size) || size < 0) throw new Error("Invalid filename index size");
     for (let page = 0; page * pageBytes < size && current(); page++) {
@@ -67,16 +67,20 @@ try {
 } finally { $stream.Dispose() }
 ` : 'dd if="$1" bs="$2" skip="$3" count=1 status=none | base64 -w0', [path, String(pageBytes), String(page)]);
       if (output.code !== 0) throw new Error("Could not read filename page");
-      const bytes = Buffer.from(output.stdout, "base64");
+      const bytes = base64Decode(output.stdout);
       if (bytes.length !== Math.min(pageBytes, size - page * pageBytes)) {
         throw new Error("Incomplete filename page");
       }
-      const data = Buffer.alloc(tail.length + bytes.length);
+      const data = new Uint8Array(tail.length + bytes.length);
       data.set(tail);
       data.set(bytes, tail.length);
       let from = 0;
       for (let end = data.indexOf(0); end >= 0; end = data.indexOf(0, from)) {
-        records.push(Buffer.from(data.subarray(from, end)).toString("utf8"));
+        try {
+          records.push(utf8Decode(data.subarray(from, end)));
+        } catch (error) {
+          if (!(error instanceof URIError)) throw error;
+        }
         from = end + 1;
       }
       tail = data.subarray(from);
