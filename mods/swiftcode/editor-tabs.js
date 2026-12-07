@@ -13,13 +13,14 @@ export class EditorTabs {
     this.error = "";
   }
 
-  open(file, keep, cx, focus = true, opened = () => {}) {
+  open(file, keep, cx, focus = true, opened = () => {}, location = null) {
     const selection = ++this.selection;
     const existing = this.tabs.get(file.path);
     this.error = "";
     if (existing) {
       if (keep) this.keep(existing);
       this.select(existing, focus);
+      if (location) this.navigate(existing, location);
       opened(file.path);
       cx.notify();
       return;
@@ -30,9 +31,10 @@ export class EditorTabs {
       pending.selection = selection;
       pending.focus = focus;
       pending.opened = opened;
+      pending.location = location;
       return;
     }
-    const request = { selection, keep, focus, opened };
+    const request = { selection, keep, focus, opened, location };
     this.pending.set(file.path, request);
     cx.spawn(async (cx) => {
       try {
@@ -49,7 +51,10 @@ export class EditorTabs {
           this.preview = tab;
         }
         this.tabs.set(file.path, tab);
-        if (current) this.select(tab, request.focus);
+        if (current) {
+          this.select(tab, request.focus);
+          if (request.location) this.navigate(tab, request.location);
+        }
         request.opened(file.path);
       } catch {
         if (request.selection === this.selection) this.error = `Could not open ${file.name}`;
@@ -58,6 +63,26 @@ export class EditorTabs {
         cx.notify();
       }
     });
+  }
+
+  navigate(tab, match) {
+    const text = tab.editor.value();
+    let offset = 0;
+    for (let line = 1; line < match.line; line++) {
+      const next = text.indexOf("\n", offset);
+      if (next < 0) {
+        this.error = "The match changed. Search again.";
+        return;
+      }
+      offset = next + 1;
+    }
+    const end = text.indexOf("\n", offset);
+    const line = text.slice(offset, end < 0 ? text.length : end).replace(/\r$/, "");
+    if (line !== match.text) {
+      this.error = "The match changed. Search again.";
+      return;
+    }
+    tab.editor.set_selected_range({ start: offset + match.start, end: offset + match.end });
   }
 
   createTab(file, text, kept) {

@@ -22,6 +22,8 @@ SwiftCode reuses the MIT-licensed SwiftTree folder and row models and its natura
 
 In the SwiftCode tab, press **Ctrl+P** to find a file under the workspace root. The picker shows recent files from this workspace until you type a query. Result paths distinguish files with the same name. Use the arrow keys and Enter to open a preview, or Escape to return to the control you were using.
 
+Press **Ctrl+Shift+F** to search workspace contents with ripgrep on the workspace's machine. Select a result to open the file at the matching line. Search uses the selected workspace root, even after a directory change in a terminal tab.
+
 Select a file in File Explorer to preview it in the native editor. Select another file to reuse the preview tab. Double-click a file or edit its text to keep the tab. An asterisk marks pending changes. Use the editor tab strip to return to a file with its edits intact, including after switching to a Herdr terminal tab.
 
 The native editor journey uses `Alpha.txt`, `Beta.txt`, and `Gamma.txt` with distinct contents on each test target. Capture the two consecutive previews, the strip after keeping Alpha and Beta and previewing Gamma, and each pending buffer after a terminal round trip. Use `tests/assert-editor-journey.py <captures> <windows|linux> <local|ssh>` with Python 3 and Tesseract to check those frames. Run `--help` for options.

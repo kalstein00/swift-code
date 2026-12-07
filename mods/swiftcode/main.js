@@ -5,6 +5,7 @@ import { EditorTabs } from "./editor-tabs.js";
 import { isWindowsPath } from "./files.js";
 import { Explorer } from "./explorer.js";
 import { FilenamePicker, rememberFile } from "./filename-picker.js";
+import { ContentSearch } from "./content-search-view.js";
 
 const activities = ["File Explorer", "Search", "Source Control", "Settings"];
 
@@ -20,6 +21,7 @@ export default class SwiftCode extends View {
     this.editorTabs = new EditorTabs(this.machine);
     this.workspaceFocus = cx.focus_handle();
     this.picker = null;
+    this.contentSearch = null;
     this.explorer = new Explorer(this.machine, (...args) => this.openFile(...args), cx);
     this.folder.on("submit", (_event, cx) => this.selectFolder(cx));
     this.folder.on("focus", () => { this.folderFocused = true; });
@@ -39,9 +41,20 @@ export default class SwiftCode extends View {
     return { machine: this.machine, folder: this.explorer.root?.listing?.path ?? this.root };
   }
 
-  openFile(file, keep, cx, focus) {
+  openFile(file, keep, cx, focus, location) {
     const scope = this.fileScope();
-    this.editorTabs.open(file, keep, cx, focus, (path) => rememberFile(scope, path));
+    this.editorTabs.open(file, keep, cx, focus, (path) => rememberFile(scope, path), location);
+  }
+
+  openContentSearch(cx) {
+    const scope = this.fileScope();
+    if (!scope.folder) return;
+    this.picker?.close(cx, false);
+    this.contentSearch ??= new ContentSearch(scope, (file, match, cx) =>
+      this.openFile(file, false, cx, true, match));
+    this.activity = "Search";
+    this.contentSearch.input.focus();
+    cx.notify();
   }
 
   openFilenamePicker(cx) {
@@ -82,8 +95,11 @@ export default class SwiftCode extends View {
         const resolved = windowsPath ? result.stdout : result.stdout.replace(/\n$/, "");
         if (result.code !== 0 || !resolved) throw new Error();
         this.picker?.close(cx, false);
+        this.contentSearch?.dispose();
+        this.contentSearch = null;
         this.root = resolved;
         this.explorer.openRoot(this.root, cx);
+        if (this.activity === "Search") this.openContentSearch(cx);
       } catch {
         this.folderError = "Could not open folder";
       } finally {
@@ -104,14 +120,18 @@ export default class SwiftCode extends View {
         .on_click(action).child(label);
     return h_flex().size_full().relative().items_start().bg(colors.background).text_color(colors.foreground)
       .track_focus(this.workspaceFocus).on_key_down((event, cx) => {
-        if (event.keystroke !== "ctrl-p") return;
-        this.openFilenamePicker(cx);
+        if (event.keystroke === "ctrl-p") this.openFilenamePicker(cx);
+        else if (event.keystroke === "ctrl-shift-f") this.openContentSearch(cx);
+        else return;
         cx.stop_propagation();
       })
       .child(v_flex().h_full().gap(4).p(6).bg(colors.raised)
         .children(activities.map((activity) => button(activity, activity, (_event, cx) => {
-          this.activity = activity;
-          cx.notify();
+          if (activity === "Search") this.openContentSearch(cx);
+          else {
+            this.activity = activity;
+            cx.notify();
+          }
         }, this.activity === activity))))
       .child(panel().h_full()
         .child(heading(this.activity))
@@ -120,7 +140,9 @@ export default class SwiftCode extends View {
         .child(Input.new(this.folder))
         .child(button("workspace-select-folder", this.selecting ? "Opening…" : "Open folder", (_event, cx) => this.selectFolder(cx)))
         .child(div().child(this.folderError))
-        .when(this.activity === "File Explorer", (sidebar) => sidebar.child(this.explorer.render(colors))))
+        .when(this.activity === "File Explorer", (sidebar) => sidebar.child(this.explorer.render(colors)))
+        .when(this.activity === "Search" && Boolean(this.contentSearch),
+          (sidebar) => sidebar.child(this.contentSearch.render(colors))))
       .child(this.editorTabs.render(colors))
       .child(panel().h_full().child(heading("Outline")))
       .when(Boolean(this.picker), (workspace) => workspace.child(this.picker.render(colors)));
