@@ -2,7 +2,7 @@ import { Editor, EditorState, h_flex, v_flex } from "gpui-base";
 import { div } from "gpui-kit";
 import { readTextFile } from "herdr";
 import { ChangedOnDisk, saveDocument } from "./document-write.js";
-import { markdownOutline } from "./markdown-outline.js";
+import { outlineProvider } from "./document-outline.js";
 
 function firstDifferingLine(pending, remote) {
   const localLines = pending.split("\n");
@@ -104,9 +104,9 @@ export class EditorTabs {
   }
 
   outline(tab) {
-    if (!tab || tab.conflict || !/\.(?:md|markdown|mdown|mkd|mkdn)$/i.test(tab.name)) return [];
+    if (!tab?.outlineProvider || tab.conflict) return [];
     const text = tab.editor.value();
-    if (tab.outline?.text !== text) tab.outline = { text, entries: markdownOutline(text) };
+    if (tab.outline?.text !== text) tab.outline = { text, entries: tab.outlineProvider(text) };
     return tab.outline.entries;
   }
 
@@ -120,7 +120,7 @@ export class EditorTabs {
   createTab(file, text, kept) {
     const extension = file.name.match(/\.([^.]+)$/)?.[1].toLowerCase();
     const language = extension === "txt" ? undefined : extension ?? file.name;
-    const tab = { ...file, language, original: text, kept, dirty: false };
+    const tab = { ...file, language, outlineProvider: outlineProvider(extension), original: text, kept, dirty: false };
     this.createEditor(tab, text);
     tab.savedText = tab.editor.value();
     return tab;

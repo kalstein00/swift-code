@@ -36,8 +36,10 @@ SwiftCode uses Herdr's built-in language grammars and active theme for syntax hi
 
 Changing the Herdr theme keeps the file's text and selection. In Herdr 0.1.20, refreshing syntax colors starts a fresh undo history and returns the editor viewport to the selection.
 
-The **Outline** shows headings from the active Markdown editor, including pending edits. Select a heading to move the caret to it. Switching to a file with no Outline entries clears the list.
+The **Outline** shows headings in Markdown and functions and methods in C, C++, JavaScript, and Python. It follows the active editor's pending text. Select an entry to move the caret to its declaration or heading. Names include enclosing classes or namespaces when available, and C/C++ entries include parameter lists.
 
 Markdown heading discovery uses [CommonMark.js 0.31.2](https://github.com/commonmark/commonmark.js/tree/0.31.2). The bundled copy includes an ES module adapter and a source-position correction for headings after link definitions.
+
+Source symbol discovery reuses [SwiftTree's Outline logic](https://github.com/kalstein00/herdr-swift-tree/blob/c92b25d318516fc81d6e18bf2cf691e82ba07677/mods/swifttree/preview-web/function-outline.js) and its pinned Lezer parsers. Herdr provides the native editing surface and syntax highlighting.
 
 The native editor journey uses `Alpha.txt`, `Beta.txt`, and `Gamma.txt` with distinct contents on each test target. Capture the two consecutive previews, the strip after keeping Alpha and Beta and previewing Gamma, and each pending buffer after a terminal round trip. Use `tests/assert-editor-journey.py <captures> <windows|linux> <local|ssh>` with Python 3 and Tesseract to check those frames. Run `--help` for options.
