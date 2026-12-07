@@ -32,4 +32,8 @@ Saving replaces the file atomically and requires write access to the file's pare
 
 After an SSH interruption, press **Ctrl+S** when the connection returns. If the remote file changed, the editor shows your pending text beside the remote version. The remote copy stays on disk while you compare the two.
 
+SwiftCode uses Herdr's built-in language grammars and active theme for syntax highlighting. In **Settings**, change font size, word wrap, indentation width, or whether Tab inserts spaces or a tab character. Changes apply to open editor tabs and are shared across SwiftCode workspaces in the app.
+
+Changing the Herdr theme keeps the file's text and selection. In Herdr 0.1.20, refreshing syntax colors starts a fresh undo history and returns the editor viewport to the selection.
+
 The native editor journey uses `Alpha.txt`, `Beta.txt`, and `Gamma.txt` with distinct contents on each test target. Capture the two consecutive previews, the strip after keeping Alpha and Beta and previewing Gamma, and each pending buffer after a terminal round trip. Use `tests/assert-editor-journey.py <captures> <windows|linux> <local|ssh>` with Python 3 and Tesseract to check those frames. Run `--help` for options.

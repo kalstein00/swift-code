@@ -17,8 +17,10 @@ function textForSave(tab, text) {
 }
 
 export class EditorTabs {
-  constructor(machine) {
+  constructor(machine, settings, syntax) {
     this.machine = machine;
+    this.settings = settings;
+    this.syntax = syntax;
     this.tabs = new Map();
     this.pending = new Map();
     this.active = null;
@@ -101,14 +103,52 @@ export class EditorTabs {
   }
 
   createTab(file, text, kept) {
-    const editor = EditorState.new({ value: text });
-    const tab = { ...file, original: text, savedText: editor.value(), editor, kept, dirty: false };
+    const extension = file.name.match(/\.([^.]+)$/)?.[1].toLowerCase();
+    const language = extension === "txt" ? undefined : extension ?? file.name;
+    const tab = { ...file, language, original: text, kept, dirty: false };
+    this.createEditor(tab, text);
+    tab.savedText = tab.editor.value();
+    return tab;
+  }
+
+  createEditor(tab, text) {
+    const editor = EditorState.new({
+      value: text, language: tab.language, syntax: this.syntax,
+      soft_wrap: this.settings.wrap, tab_size: this.settings.tabSize, hard_tabs: this.settings.hardTabs,
+    });
+    tab.editor = editor;
+    editor.on("focus", () => { tab.focused = true; });
+    editor.on("blur", () => { tab.focused = false; });
     editor.on("change", (_event, cx) => {
       tab.dirty = editor.value() !== tab.savedText;
       this.keep(tab);
       cx.notify();
     });
-    return tab;
+  }
+
+  applySettings(settings) {
+    const previous = this.settings;
+    this.settings = settings;
+    for (const { editor } of this.tabs.values()) {
+      if (settings.wrap !== previous.wrap) editor.set_soft_wrap(settings.wrap);
+      if (settings.tabSize !== previous.tabSize || settings.hardTabs !== previous.hardTabs) {
+        editor.set_tab_size(settings.tabSize, settings.hardTabs);
+      }
+    }
+  }
+
+  applySyntax(syntax) {
+    this.syntax = syntax;
+    for (const tab of this.tabs.values()) {
+      if (!tab.language) continue;
+      const { editor, focused } = tab;
+      const selection = editor.selected_range();
+      // Herdr accepts a syntax palette only at creation time.
+      this.createEditor(tab, editor.value());
+      tab.editor.set_selected_range(selection);
+      if (tab === this.active && focused && !tab.conflict) tab.editor.focus();
+      editor.release();
+    }
   }
 
   keep(tab) {
@@ -271,7 +311,7 @@ export class EditorTabs {
       const strip = h_flex().w_full().bg(colors.raised).overflow_x_scroll();
       for (const tab of this.tabs.values()) {
         strip.child(h_flex().id(tab.path).items_center()
-          .bg(tab === this.active ? colors.background : colors.raised)
+          .bg(tab === this.active ? colors.surface : colors.raised)
           .child(div().id(`select:${tab.path}`).pl(10).py(9).cursor_pointer()
           .child(`${tab.name}${tab.dirty ? " *" : tab.kept ? "" : " (Preview)"}`)
           .on_click((_event, cx) => {
@@ -288,7 +328,8 @@ export class EditorTabs {
     if (this.error) view.child(div().p(10).child(this.error));
     if (this.closing) view.child(this.renderClosePrompt(colors));
     if (this.active?.conflict) view.child(this.renderConflict(this.active, colors));
-    else if (this.active) view.child(div().flex_1().min_h(0).child(Editor.new(this.active.editor).size_full()));
+    else if (this.active) view.child(div().flex_1().min_h(0)
+      .child(Editor.new(this.active.editor).size_full().bg(colors.surface).text_size(this.settings.fontSize)));
     else if (!this.error) view.child(div().p(16).text_color(colors.dim).child("Select a file to open it"));
     return view;
   }

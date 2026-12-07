@@ -6,6 +6,7 @@ import { isWindowsPath } from "./files.js";
 import { Explorer } from "./explorer.js";
 import { FilenamePicker, rememberFile } from "./filename-picker.js";
 import { ContentSearch } from "./content-search-view.js";
+import { editorSettings, renderEditorSettings, syntaxTheme } from "./editor-settings.js";
 
 const activities = ["File Explorer", "Search", "Source Control", "Settings"];
 
@@ -18,7 +19,7 @@ export default class SwiftCode extends View {
     this.folder = InputState.new({ value: this.root, placeholder: "Absolute folder path" });
     this.folderError = "";
     this.selecting = false;
-    this.editorTabs = new EditorTabs(this.machine);
+    this.editorTabs = new EditorTabs(this.machine, editorSettings(), syntaxTheme(theme()));
     this.workspaceFocus = cx.focus_handle();
     this.picker = null;
     this.contentSearch = null;
@@ -109,8 +110,32 @@ export default class SwiftCode extends View {
     });
   }
 
-  render() {
+  refreshEditors(colors, cx) {
+    const syntax = syntaxTheme(colors);
+    const settings = editorSettings();
+    if (this.refreshingEditors || (
+      JSON.stringify(this.editorTabs.syntax) === JSON.stringify(syntax)
+      && JSON.stringify(this.editorTabs.settings) === JSON.stringify(settings)
+    )) return;
+    // Native editor entities can be created only outside render.
+    this.refreshingEditors = true;
+    cx.timer.after(1, (cx) => {
+      try {
+        const nextSyntax = syntaxTheme(theme());
+        this.editorTabs.applySettings(editorSettings());
+        if (JSON.stringify(this.editorTabs.syntax) !== JSON.stringify(nextSyntax)) {
+          this.editorTabs.applySyntax(nextSyntax);
+        }
+      } finally {
+        this.refreshingEditors = false;
+      }
+      cx.notify();
+    });
+  }
+
+  render(cx) {
     const colors = theme();
+    if (!checking()) this.refreshEditors(colors, cx);
     const heading = (label) => div().font_semibold().child(label);
     const panel = () => v_flex().w(218).gap(10).p(12).bg(colors.raised);
     const button = (id, label, action, selected = false) =>
@@ -142,6 +167,12 @@ export default class SwiftCode extends View {
         .child(button("workspace-select-folder", this.selecting ? "Opening…" : "Open folder", (_event, cx) => this.selectFolder(cx)))
         .child(div().child(this.folderError))
         .when(this.activity === "File Explorer", (sidebar) => sidebar.child(this.explorer.render(colors)))
+        .when(this.activity === "Settings", (sidebar) => sidebar.child(
+          renderEditorSettings(colors, this.editorTabs.settings, (settings, cx) => {
+            this.editorTabs.applySettings(settings);
+            cx.notify();
+          }),
+        ))
         .when(this.activity === "Search" && Boolean(this.contentSearch),
           (sidebar) => sidebar.child(this.contentSearch.render(colors))))
       .child(this.editorTabs.render(colors))
