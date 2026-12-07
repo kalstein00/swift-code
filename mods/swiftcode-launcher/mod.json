@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "title": "SwiftCode",
+  "palette": [
+    { "title": "Open SwiftCode", "command": "mod.open", "args": { "name": "swiftcode-launcher" } }
+  ]
+}
